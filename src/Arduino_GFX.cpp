@@ -50,6 +50,10 @@ Arduino_GFX::Arduino_GFX(int16_t w, int16_t h) : Arduino_G(w, h)
 #if defined(U8G2_FONT_SUPPORT)
   u8g2Font = NULL;
 #endif // defined(U8G2_FONT_SUPPORT)
+#if defined(UUFONT_SUPPORT)
+  uufont = NULL;
+#endif // defined(UUFONT_SUPPORT)
+
 #endif // !defined(ATTINY_CORE)
 }
 
@@ -2141,6 +2145,118 @@ void Arduino_GFX::drawChar(int16_t x, int16_t y, unsigned char c,
   }
   else // 'Classic' built-in font
 #endif // !defined(ATTINY_CORE)
+#if defined(UUFONT_SUPPORT)
+    if (uufont)
+  {
+    const uuglyph_t *glyph = get_glyph(uufont, _encoding);
+    uint8_t *bitmap = (uint8_t *)glyph + offsetof(uuglyph_t, bitmap);
+
+    uint16_t bo = 0;
+    uint8_t w = pgm_read_byte(&glyph->width),
+            h = pgm_read_byte(&glyph->height),
+            xAdvance = pgm_read_byte(&glyph->advancex),
+            yAdvance = pgm_read_byte(&uufont->advancey),
+            baseline = yAdvance * 2 / 3; // TODO: baseline is an arbitrary currently, may be define in font file
+#ifdef __AVR__
+    int8_t xo = pgm_read_byte(&glyph->xOffset),
+           yo = pgm_read_byte(&glyph->yOffset);
+#else
+    int8_t xo = pgm_read_sbyte(&glyph->offsetx),
+           yo = pgm_read_sbyte(&glyph->offsety);
+#endif
+    uint8_t xx, yy, bits = 0, bit = 0;
+    int16_t xo16 = xo, yo16 = yo;
+
+    if (xAdvance < w)
+    {
+      xAdvance = w; // Don't know why it exists
+    }
+
+    block_w = xAdvance * textsize_x;
+    block_h = yAdvance * textsize_y;
+    curY = y - (baseline * textsize_y);
+    if (
+        (x > _max_text_x) ||                 // Clip right
+        (curY > _max_text_y) ||              // Clip bottom
+        ((x + block_w - 1) < _min_text_x) || // Clip left
+        ((y + block_h - 1) < _min_text_y)    // Clip top
+    )
+    {
+      return;
+    }
+
+    // NOTE: Different from Adafruit_GFX design, Arduino_GFX also cater background.
+    // Since it may introduce many ugly output, it should limited using on mono font only.
+    startWrite();
+    if (bg != color) // have background color
+    {
+      curW = block_w;
+      while ((x + curW - 1) > _max_text_x)
+      {
+        curW -= textsize_x;
+      }
+      curH = block_h;
+      while ((curY + curH - 1) > _max_text_y)
+      {
+        curH -= textsize_y;
+      }
+      writeFillRect(x, curY, curW, curH, bg);
+    }
+    if (textsize_x == 1 && textsize_y == 1)
+    {
+      curY = y + yo;
+      for (yy = 0; yy < h; ++yy, ++curY)
+      {
+        if (curY <= _max_text_y)
+        {
+          curX = x + xo;
+          for (xx = 0; xx < w; ++xx, ++curX, bits <<= 1)
+          {
+            if (!(bit++ & 7))
+            {
+              bits = pgm_read_byte(&bitmap[bo++]);
+            }
+            if (curX <= _max_text_x)
+            {
+              if (bits & 0x80)
+              {
+                writePixelPreclipped(curX, curY, color);
+              }
+            }
+          }
+        }
+      }
+    }
+    else // (textsize_x > 1 || textsize_y > 1)
+    {
+      curY = y + (yo16 * textsize_y);
+      for (yy = 0; yy < h; ++yy, curY += textsize_y)
+      {
+        if ((curY + textsize_y - 1) <= _max_text_y)
+        {
+          curX = x + (xo16 * textsize_x);
+          for (xx = 0; xx < w; ++xx, curX += textsize_x, bits <<= 1)
+          {
+            if (!(bit++ & 7))
+            {
+              bits = pgm_read_byte(&bitmap[bo++]);
+            }
+            if ((curX + textsize_x - 1) <= _max_text_x)
+            {
+              if (bits & 0x80)
+              {
+                writeFillRect(curX, curY, textsize_x - text_pixel_margin, textsize_y - text_pixel_margin, color);
+              }
+            }
+          }
+        }
+      }
+    }
+    endWrite();
+  }
+  else
+#endif // defined(UUFONT_SUPPORT)
+
 #if defined(U8G2_FONT_SUPPORT)
       if (u8g2Font)
   {
@@ -2320,6 +2436,79 @@ size_t Arduino_GFX::write(uint8_t c)
   }
   else // not gfxFont
 #endif // !defined(ATTINY_CORE)
+#if defined(UUFONT_SUPPORT)
+    if (uufont)
+  {
+    if (_enableUTF8Print)
+    {
+      if (_utf8_state == 0)
+      {
+        if (c >= 0xfc) /* 6 byte sequence */
+        {
+          _utf8_state = 5;
+          c &= 1;
+        }
+        else if (c >= 0xf8)
+        {
+          _utf8_state = 4;
+          c &= 3;
+        }
+        else if (c >= 0xf0)
+        {
+          _utf8_state = 3;
+          c &= 7;
+        }
+        else if (c >= 0xe0)
+        {
+          _utf8_state = 2;
+          c &= 15;
+        }
+        else if (c >= 0xc0)
+        {
+          _utf8_state = 1;
+          c &= 0x01f;
+        }
+        _encoding = c;
+      }
+      else
+      {
+        _utf8_state--;
+        /* The case b < 0x080 (an illegal UTF8 encoding) is not checked here. */
+        _encoding <<= 6;
+        c &= 0x03f;
+        _encoding |= c;
+      }
+    } // _enableUTF8Print
+    else
+    {
+      _encoding = c;
+    }
+
+    if (_utf8_state == 0)
+    {
+      if (_encoding == '\n')
+      {
+        cursor_x = _min_text_x;
+        cursor_y += (int16_t)textsize_y * pgm_read_byte(&uufont->advancey);
+      }
+      else if (_encoding != '\r')
+      { // Ignore carriage returns
+        const uuglyph_t *glyph = get_glyph(uufont, _encoding);
+        uint8_t gw = pgm_read_byte(&glyph->width),
+                xa = pgm_read_byte(&glyph->advancex);
+        int8_t xo = pgm_read_sbyte(&glyph->offsetx);
+        if (wrap && ((cursor_x + (((int16_t)xo + gw) * textsize_x) - 1) > _max_text_x))
+        {
+          cursor_x = _min_text_x; // Reset x to zero, advance y by one line
+          cursor_y += (int16_t)textsize_y * pgm_read_byte(&gfxFont->yAdvance);
+        }
+        drawChar(cursor_x, cursor_y, c, textcolor, textbgcolor);
+        cursor_x += (int16_t)textsize_x * xa;
+      }
+    }
+  }
+  else
+#endif // defined(UUFONT_SUPPORT)
 #if defined(U8G2_FONT_SUPPORT)
       if (u8g2Font)
   {
@@ -2571,6 +2760,9 @@ void Arduino_GFX::setRotation(uint8_t r)
 void Arduino_GFX::setFont(const GFXfont *f)
 {
   gfxFont = (GFXfont *)f;
+#if defined(UUFONT_SUPPORT)
+  uufont = NULL;
+#endif // defined(UUFONT_SUPPORT)
 #if defined(U8G2_FONT_SUPPORT)
   u8g2Font = NULL;
 #endif // defined(U8G2_FONT_SUPPORT)
@@ -2585,12 +2777,24 @@ void Arduino_GFX::flush(bool force_flush)
 {
 }
 #endif // !defined(ATTINY_CORE)
+#if defined(UUFONT_SUPPORT)
+void Arduino_GFX::setFont(const uufont_t *font){
+  gfxFont = NULL;
+#if defined(U8G2_FONT_SUPPORT)
+  u8g2Font = NULL;
+#endif // defined(U8G2_FONT_SUPPORT)
+  uufont = (uufont_t *)font;
+}
+#endif // defined(UUFONT_SUPPORT)
 
 #if defined(U8G2_FONT_SUPPORT)
 void Arduino_GFX::setFont(const uint8_t *font)
 {
   gfxFont = NULL;
   u8g2Font = (uint8_t *)font;
+#if defined(UUFONT_SUPPORT)
+  uufont = NULL;
+#endif // defined(UUFONT_SUPPORT)
 
   // extract from u8g2_read_font_info()
   /* offset 0 */
@@ -2642,6 +2846,15 @@ void Arduino_GFX::setUTF8Print(bool isEnable)
   _enableUTF8Print = isEnable;
 }
 #endif // defined(U8G2_FONT_SUPPORT)
+
+#if defined(UUFONT_SUPPORT)
+  #if !defined(U8G2_FONT_SUPPORT)
+void Arduino_GFX::setUTF8Print(bool isEnable)
+{
+  _enableUTF8Print = isEnable;
+}
+  #endif // defined(U8G2_FONT_SUPPORT)
+#endif // defined(UUFONT_SUPPORT)
 
 /**************************************************************************/
 /*!
@@ -2710,6 +2923,101 @@ void Arduino_GFX::charBounds(char c, int16_t *x, int16_t *y,
   }
   else // not gfxFont
 #endif // !defined(ATTINY_CORE)
+#if defined(UUFONT_SUPPORT)
+    if (uufont)
+  {
+    if (_enableUTF8Print)
+    {
+      if (_utf8_state == 0)
+      {
+        if (c >= 0xfc) /* 6 byte sequence */
+        {
+          _utf8_state = 5;
+          c &= 1;
+        }
+        else if (c >= 0xf8)
+        {
+          _utf8_state = 4;
+          c &= 3;
+        }
+        else if (c >= 0xf0)
+        {
+          _utf8_state = 3;
+          c &= 7;
+        }
+        else if (c >= 0xe0)
+        {
+          _utf8_state = 2;
+          c &= 15;
+        }
+        else if (c >= 0xc0)
+        {
+          _utf8_state = 1;
+          c &= 0x01f;
+        }
+        _encoding = c;
+      }
+      else
+      {
+        _utf8_state--;
+        /* The case b < 0x080 (an illegal UTF8 encoding) is not checked here. */
+        _encoding <<= 6;
+        c &= 0x03f;
+        _encoding |= c;
+      }
+    } // _enableUTF8Print
+    else
+    {
+      _encoding = c;
+    }
+
+    if (_utf8_state == 0)
+    {
+      if (_encoding == '\n')
+      {
+        *x = _min_text_x; // Reset x to zero, advance y by one line
+        *y += (int16_t)textsize_y * (uint8_t)pgm_read_byte(&uufont->advancey);
+      }
+      else if (_encoding != '\r')
+      { // Ignore carriage returns
+        const uuglyph_t *glyph = get_glyph(uufont, _encoding);
+
+        uint8_t gw = pgm_read_byte(&glyph->width),
+                gh = pgm_read_byte(&glyph->height),
+                xa = pgm_read_byte(&glyph->advancex);
+        int8_t xo = pgm_read_sbyte(&glyph->offsetx),
+               yo = pgm_read_sbyte(&glyph->offsetx);
+        if (wrap && ((*x + ((xo + gw) * textsize_x) - 1) > _max_text_x))
+        {
+          *x = _min_text_x; // Reset x to zero, advance y by one line
+          *y += (int16_t)textsize_y * (uint8_t)pgm_read_byte(&uufont->advancey);
+        }
+        int16_t x1 = *x + ((int16_t)xo * textsize_x),
+                y1 = *y + ((int16_t)yo * textsize_y),
+                x2 = x1 + ((int16_t)gw * textsize_x) - 1,
+                y2 = y1 + ((int16_t)gh * textsize_y) - 1;
+        if (x1 < *minx)
+        {
+          *minx = x1;
+        }
+        if (y1 < *miny)
+        {
+          *miny = y1;
+        }
+        if (x2 > *maxx)
+        {
+          *maxx = x2;
+        }
+        if (y2 > *maxy)
+        {
+          *maxy = y2;
+        }
+        *x += (int16_t)textsize_x * xa;
+      }
+    }
+  }
+  else
+#endif // defined(UUFONT_SUPPORT)
 #if defined(U8G2_FONT_SUPPORT)
       if (u8g2Font)
   {

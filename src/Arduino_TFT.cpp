@@ -993,6 +993,13 @@ void Arduino_TFT::drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color
   }
   else // not gfxFont
 #endif // !defined(ATTINY_CORE)
+#if defined(UUFONT_SUPPORT)
+      if (uufont)
+  {
+    Arduino_GFX::drawChar(x, y, c, color, bg);
+  }
+  else // not u8g2Font
+#endif // defined(U8G2_FONT_SUPPORT)
 #if defined(U8G2_FONT_SUPPORT)
       if (u8g2Font)
   {

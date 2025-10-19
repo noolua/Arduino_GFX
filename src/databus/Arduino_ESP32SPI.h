@@ -18,8 +18,8 @@
 #ifndef CONFIG_IDF_TARGET_ESP32C5
 #include "hal/clk_gate_ll.h"
 #endif
-#include "esp32-hal-periman.h"
-#include "esp_private/periph_ctrl.h"
+// #include "esp32-hal-periman.h"
+// #include "esp_private/periph_ctrl.h"
 
 #include "esp_system.h"
 #include "esp_intr_alloc.h"

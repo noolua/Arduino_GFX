@@ -13,6 +13,10 @@
 #include "gfxfont.h"
 #endif // !defined(ATTINY_CORE)
 
+#if defined(UUFONT_SUPPORT)
+#include "uufont.h"
+#endif // defined(UUFONT_SUPPORT)
+
 #ifndef DEGTORAD
 #define DEGTORAD 0.017453292519943295769236907684886F
 #endif
@@ -232,6 +236,12 @@ public:
 
 #if !defined(ATTINY_CORE)
   void setFont(const GFXfont *f = NULL);
+#if defined(UUFONT_SUPPORT)
+  void setFont(const uufont_t *font);
+  #if !defined(U8G2_FONT_SUPPORT)
+  void setUTF8Print(bool isEnable);
+  #endif // defined(U8G2_FONT_SUPPORT)
+#endif // defined(UUFONT_SUPPORT)
 #if defined(U8G2_FONT_SUPPORT)
   void setFont(const uint8_t *font);
   void setUTF8Print(bool isEnable);
@@ -478,6 +488,14 @@ protected:
       HEIGHT; ///< This is the 'raw' display height - never changes
 #endif        // defined(LITTLE_FOOT_PRINT)
 
+#if defined(UUFONT_SUPPORT)
+  uufont_t *uufont;
+  #if !defined(U8G2_FONT_SUPPORT)
+  bool _enableUTF8Print = false;
+  uint8_t _utf8_state = 0;
+  uint16_t _encoding;
+  #endif // defined(U8G2_FONT_SUPPORT)
+#endif // defined(UUFONT_SUPPORT)
   bool _isRoundMode = false;
   int16_t *_roundMinX;
   int16_t *_roundMaxX;
